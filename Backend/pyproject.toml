@@ -1,0 +1,90 @@
+[project]
+
+name = "casse-pos-backend"
+version = "0.1.0"
+description = "Backend FastAPI du projet Caisse POS — caisse, stock, clients, fournisseurs, facturation, Sage 100/X3"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "python-multipart>=0.0.9",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
+    "alembic>=1.13",
+    "python-jose[cryptography]>=3.3",
+    "passlib[bcrypt]>=1.7",
+    "argon2-cffi>=23.1",
+    "python-barcode>=0.10",
+    "qrcode>=7.4",
+    "Pillow>=10.0",
+    "weasyprint>=64",
+    "reportlab>=4.0",
+    "openpyxl>=3.1",
+    "redis>=5.0",
+    "arq>=0.28",
+    "structlog>=24.1",
+    "httpx>=0.28",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.28",
+    "ruff>=0.6",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+]
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "TCH", "TID", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI évalue les annotations à l'exécution (injection de dépendances) : les
+# imports SQLAlchemy/SQLModel des routes doivent rester disponibles au runtime,
+# donc on n'applique pas flake8-type-checking à ces modules d'API.
+"app/api/**/*.py" = ["TC001", "TC002", "TC003"]
+# Ces modules n'utilisent `AsyncSession` que comme annotation dans des signatures
+# publiques ; l'import runtime reste volontaire pour rester lisible en debug.
+"app/repositories/*.py" = ["TC002"]
+"app/services/*.py" = ["TC002"]
+"tests/**/*.py" = ["TC002"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Dépendances FastAPI : appels légitimes en valeur par défaut.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Query",
+    "fastapi.Path",
+    "fastapi.Body",
+    "fastapi.Header",
+    "fastapi.Form",
+    "fastapi.File",
+    "fastapi.Security",
+    "app.api.deps.require_permission",
+]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+namespace_packages = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.arq]
+# Configures defaults for ARQ workers; actual redis URL is read from env.

@@ -1,0 +1,15 @@
+# Service frontend pour docker-compose (optionnel : pour une image autonome ou intégration avec le proxy).
+# À activer si le frontend doit tourner en conteneur dédié côté production.
+version: "3.9"
+
+services:
+  front:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "5173:80"
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000/api/v1}
+    depends_on:
+      - api

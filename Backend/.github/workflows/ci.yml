@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: casse_user
+          POSTGRES_PASSWORD: casse_pass
+          POSTGRES_DB: casse_pos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casse_user -d casse_pos_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      SECRET_KEY: ci-secret-key-for-tests-only-32chars
+      DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@localhost:5432/casse_pos_test
+      REDIS_URL: redis://localhost:6379/0
+      ARQ_REDIS_URL: redis://localhost:6379/0
+      POSTGRES_USER: casse_user
+      POSTGRES_PASSWORD: casse_pass
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Installer les dépendances
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check app migrations scripts tests
+
+      - name: Format (ruff)
+        run: ruff format --check app migrations scripts tests
+
+      - name: Créer le rôle applicatif casse_app
+        run: |
+          psql "postgresql://casse_user:casse_pass@localhost:5432/casse_pos_test" \
+            -v app_password="casse_app_pass" -f scripts/create_app_role.sql
+
+      - name: Une seule tête Alembic
+        run: test "$(alembic heads | grep -c '(head)')" -eq 1
+
+      - name: Appliquer les migrations
+        run: alembic upgrade head
+
+      - name: Vérifier la synchronisation modèles/migrations
+        run: alembic check
+
+      - name: Tests (base PostgreSQL réelle)
+        run: pytest -q
+
+      # Smoke : l'API tourne avec le rôle applicatif `casse_app` sur la base de
+      # test ; un GRANT manquant fait échouer le flux en HTTP 500.
+      - name: Smoke (flux réel avec casse_app)
+        run: |
+          python -m scripts.seed_e2e
+          APP_ENV=testing \
+            DATABASE_URL="postgresql+asyncpg://casse_app:casse_app_pass@localhost:5432/casse_pos_test" \
+            python -m uvicorn app.main:app --host 127.0.0.1 --port 8090 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8090/health >/dev/null && break
+            sleep 1
+          done
+          SMOKE_API_URL=http://127.0.0.1:8090 python scripts/smoke_app_role.py
+
+  frontend:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Tests unitaires (dont la neutralisation CSV)
+        run: npm test

@@ -1,0 +1,23 @@
+# Generated from pyproject.toml — production dependencies
+# To regenerate: make freeze  (or: pip freeze > requirements.txt)
+fastapi==0.165.2
+python-multipart==0.0.20
+uvicorn[standard]==0.56.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy[asyncio]==2.1.10
+asyncpg==0.32.0
+alembic==1.20.1
+python-jose[cryptography]==3.5.0
+passlib[bcrypt]==1.9.6
+argon2-cffi==25.1.0
+python-barcode==0.16.1
+qrcode==8.2
+Pillow==13.0.0
+weasyprint==70.0
+reportlab==5.1.0
+openpyxl==3.1.5
+redis==5.3.1
+arq==0.28.0
+structlog==26.1.0
+httpx==0.29.0

@@ -1,0 +1,183 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-casse_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-casse_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-casse_pos}
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-casse_user} -d ${POSTGRES_DB:-casse_pos}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "notice"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      # Variables de l'application.
+      APP_NAME: ${APP_NAME:-Caisse POS}
+      APP_ENV: ${APP_ENV:-development}
+      API_PREFIX: ${API_PREFIX:-/api/v1}
+      DEBUG: ${DEBUG:-true}
+      HOST: ${HOST:-0.0.0.0}
+      PORT: ${PORT:-8000}
+      API_PORT: ${API_PORT:-8000}
+      WORKERS: ${WORKERS:-2}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+
+      SECRET_KEY: ${SECRET_KEY:-change-me}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      PASSWORD_HASH_ALGORITHM: ${PASSWORD_HASH_ALGORITHM:-argon2}
+      ARGON2_TIME_COST: ${ARGON2_TIME_COST:-3}
+      ARGON2_MEMORY_COST: ${ARGON2_MEMORY_COST:-65536}
+      ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-4}
+
+      # API : rôle applicatif `casse_app`, sans propriété ni droits DDL.
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://casse_app:casse_app_pass@db:5432/casse_pos}
+      # Alembic / seed / scripts : rôle propriétaire des objets.
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-postgresql+asyncpg://casse_user:casse_pass@db:5432/casse_pos}
+      # Mot de passe utilisé par scripts/create_app_role.sql (jamais versionné).
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-casse_app_pass}
+      POSTGRES_USER: ${POSTGRES_USER:-casse_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-casse_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-casse_pos}
+
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      ARQ_REDIS_URL: ${ARQ_REDIS_URL:-redis://redis:6379/0}
+
+      UPLOAD_DIR: /app/uploads
+      ALLOWED_IMAGE_MIME_TYPES: ${ALLOWED_IMAGE_MIME_TYPES:-image/jpeg,image/png,image/webp}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-10}
+
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000}
+
+      SAGE_SYNC_ENABLED: ${SAGE_SYNC_ENABLED:-false}
+      SAGE_DEFAULT_JOURNAL_CODE: ${SAGE_DEFAULT_JOURNAL_CODE:-VT}
+
+    volumes:
+      # Uploads persistants (hôte). Chemin relatif au projet.
+      - ./uploads:/app/uploads
+      # Code monté pour le dev (hors prod).
+      - ./app:/app/app
+      - ./migrations:/app/migrations
+      - ./scripts:/app/scripts
+      - ./tests:/app/tests
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    ports:
+      # Port publié sur l'hôte, configurable via API_PORT (le conteneur reste sur 8000).
+      - "${API_PORT:-8000}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--log-level", "info", "--reload"]
+
+  # API de test E2E : base `casse_pos_test`, rôle `caisse_test`, port hôte 8090.
+  # Jamais la base de dev. Démarrée par Playwright (`docker compose up api-test`).
+  api-test:
+    profiles: ["test"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_NAME: Caisse POS (E2E)
+      APP_ENV: testing
+      API_PREFIX: /api/v1
+      DEBUG: "false"
+      HOST: 0.0.0.0
+      PORT: 8000
+      WORKERS: 1
+      LOG_LEVEL: INFO
+      LOG_FORMAT: text
+      SECRET_KEY: e2e-test-secret-key-not-for-production-32chars
+      ACCESS_TOKEN_EXPIRE_MINUTES: 15
+      REFRESH_TOKEN_EXPIRE_DAYS: 7
+      PASSWORD_HASH_ALGORITHM: argon2
+      # API E2E : rôle applicatif `casse_app` (rôle cluster-wide, créé par le
+      # script SQL avant la première migration) ; migrations avec le rôle
+      # propriétaire de la base de test.
+      DATABASE_URL: postgresql+asyncpg://casse_app:casse_app_pass@db:5432/casse_pos_test
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@db:5432/casse_pos_test
+      APP_DB_PASSWORD: casse_app_pass
+      REDIS_URL: redis://redis:6379/14
+      ARQ_REDIS_URL: redis://redis:6379/14
+      UPLOAD_DIR: /tmp/e2e-uploads
+      ALLOWED_IMAGE_MIME_TYPES: image/jpeg,image/png,image/webp
+      MAX_UPLOAD_SIZE_MB: 10
+      ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      LOGIN_RATE_LIMIT_ATTEMPTS: "1000"
+      SAGE_SYNC_ENABLED: "false"
+    volumes:
+      - ./app:/app/app
+      - ./migrations:/app/migrations
+      - ./scripts:/app/scripts
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    ports:
+      - "8090:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    # Migrations puis seed reproductible avant de servir : chaque démarrage
+    # repart d'un jeu de données identique.
+    command:
+      - sh
+      - -c
+      - >-
+        python -m alembic upgrade head &&
+        python -m scripts.seed_e2e &&
+        uvicorn app.main:app --host 0.0.0.0 --port 8000 --log-level info
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-Caisse POS}
+      APP_ENV: ${APP_ENV:-development}
+      API_PREFIX: ${API_PREFIX:-/api/v1}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      SECRET_KEY: ${SECRET_KEY:-change-me}
+      # Worker arq : même rôle applicatif que l'API.
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://casse_app:casse_app_pass@db:5432/casse_pos}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      ARQ_REDIS_URL: ${ARQ_REDIS_URL:-redis://redis:6379/0}
+      UPLOAD_DIR: /app/uploads
+      JOBS_TTL_HOURS: ${JOBS_TTL_HOURS:-24}
+      MAX_UPLOAD_SIZE_MB: ${MAX_UPLOAD_SIZE_MB:-10}
+    volumes:
+      - ./uploads:/app/uploads
+      - ./app:/app/app
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    # `arq` exécute WorkerSettings (fonctions + file Redis + timeouts).
+    command: ["arq", "app.workers.worker_main.WorkerSettings"]
+
+volumes:
+  db_data:
+  redis_data:
