@@ -68,10 +68,13 @@ async function stubApi(page: Page): Promise<{ logins: string[] }> {
   return state;
 }
 
+// Mot de passe du seed E2E par défaut ; jamais le mot de passe de dev.
+const password = process.env.E2E_ADMIN_PASSWORD ?? "E2eAdmin!2026";
+
 async function fillCredentials(page: Page) {
   await page.goto("/login");
   await page.getByLabel("Email").fill("admin@caisse.local");
-  await page.getByLabel("Mot de passe").fill("Admin@2026!");
+  await page.getByLabel("Mot de passe").fill(password);
 }
 
 test("le formulaire utilise un vrai bouton submit", async ({ page }) => {

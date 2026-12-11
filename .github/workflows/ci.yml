@@ -1,0 +1,255 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "24"
+  # Mot de passe jetable du rôle applicatif `casse_app`, propre à la CI.
+  # Surchargeable par le secret de dépôt CASSE_APP_PASSWORD.
+  APP_DB_PASSWORD: ${{ secrets.CASSE_APP_PASSWORD || 'casse_app_ci_only' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Backend
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: casse_user
+          POSTGRES_PASSWORD: casse_pass
+          POSTGRES_DB: casse_pos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casse_user -d casse_pos_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      SECRET_KEY: ci-secret-key-for-tests-only-32chars
+      POSTGRES_USER: casse_user
+      POSTGRES_PASSWORD: casse_pass
+      POSTGRES_DB: casse_pos_test
+      # Rôle propriétaire : migrations, seed, tests.
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@localhost:5432/casse_pos_test
+      # Rôle applicatif : API, worker, smoke.
+      DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@localhost:5432/casse_pos_test
+      REDIS_URL: redis://localhost:6379/0
+      ARQ_REDIS_URL: redis://localhost:6379/0
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: Backend/requirements-dev.txt
+
+      # WeasyPrint (PDF) a besoin de Pango/HarfBuzz à l'import.
+      - name: Dépendances système (WeasyPrint)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
+
+      - name: Installer les dépendances Python
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        run: ruff check app migrations scripts tests
+
+      - name: Format (ruff)
+        run: ruff format --check app migrations scripts tests
+
+      - name: Créer le rôle applicatif casse_app
+        run: |
+          psql "postgresql://casse_user:casse_pass@localhost:5432/casse_pos_test" \
+            -v app_password="$APP_DB_PASSWORD" -f scripts/create_app_role.sql
+
+      - name: Une seule tête Alembic
+        run: test "$(alembic heads | grep -c '(head)')" -eq 1
+
+      - name: Appliquer les migrations
+        run: alembic upgrade head
+
+      - name: Vérifier la synchronisation modèles/migrations
+        run: alembic check
+
+      - name: Tests (base PostgreSQL réelle)
+        run: pytest -q
+
+      # Smoke : l'API tourne avec le rôle applicatif `casse_app` sur la base de
+      # test ; un GRANT manquant fait échouer le flux en HTTP 500.
+      - name: Smoke (flux réel avec casse_app)
+        run: |
+          python -m scripts.seed_e2e
+          APP_ENV=testing \
+            DATABASE_URL="postgresql+asyncpg://casse_app:${APP_DB_PASSWORD}@localhost:5432/casse_pos_test" \
+            python -m uvicorn app.main:app --host 127.0.0.1 --port 8090 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8090/health >/dev/null && break
+            sleep 1
+          done
+          SMOKE_API_URL=http://127.0.0.1:8090 python scripts/smoke_app_role.py
+
+  frontend:
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: Frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Tests unitaires (dont la neutralisation CSV)
+        run: npm test
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: casse_user
+          POSTGRES_PASSWORD: casse_pass
+          POSTGRES_DB: casse_pos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U casse_user -d casse_pos_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      SECRET_KEY: ci-secret-key-for-tests-only-32chars
+      POSTGRES_USER: casse_user
+      POSTGRES_PASSWORD: casse_pass
+      POSTGRES_DB: casse_pos_test
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@localhost:5432/casse_pos_test
+      DATABASE_URL: postgresql+asyncpg://casse_user:casse_pass@localhost:5432/casse_pos_test
+      REDIS_URL: redis://localhost:6379/0
+      ARQ_REDIS_URL: redis://localhost:6379/0
+      # Playwright (frontend) : API de test et compte du seed E2E.
+      E2E_API_URL: http://127.0.0.1:8090/api/v1
+      E2E_EMAIL: admin@e2e.local
+      E2E_ADMIN_PASSWORD: E2eAdmin!2026
+      # Le seed est fait par un step ; global-setup ne doit pas appeler Docker.
+      E2E_SKIP_SEED: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: Backend/requirements-dev.txt
+
+      - name: Dépendances système (WeasyPrint)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libfontconfig1
+
+      - name: Installer les dépendances Python
+        working-directory: Backend
+        run: pip install -r requirements-dev.txt
+
+      - name: Créer le rôle applicatif casse_app
+        working-directory: Backend
+        run: |
+          psql "postgresql://casse_user:casse_pass@localhost:5432/casse_pos_test" \
+            -v app_password="$APP_DB_PASSWORD" -f scripts/create_app_role.sql
+
+      - name: Migrer la base de test
+        working-directory: Backend
+        run: alembic upgrade head
+
+      - name: Seed E2E reproductible
+        working-directory: Backend
+        run: python -m scripts.seed_e2e
+
+      - name: Démarrer l'API de test (rôle casse_app, port 8090)
+        working-directory: Backend
+        run: |
+          APP_ENV=testing \
+            DATABASE_URL="postgresql+asyncpg://casse_app:${APP_DB_PASSWORD}@localhost:5432/casse_pos_test" \
+            UPLOAD_DIR=/tmp/e2e-uploads \
+            nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8090 > /tmp/api-e2e.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8090/health >/dev/null && break
+            sleep 1
+          done
+          curl -sf http://127.0.0.1:8090/health
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Installer les dépendances frontend
+        working-directory: Frontend
+        run: npm ci
+
+      - name: Installer Chromium
+        working-directory: Frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Tests de bout en bout (Playwright)
+        working-directory: Frontend
+        run: npx playwright test
+
+      - name: Journal de l'API de test (en cas d'échec)
+        if: failure()
+        run: cat /tmp/api-e2e.log || true
