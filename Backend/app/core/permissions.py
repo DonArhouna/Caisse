@@ -55,8 +55,11 @@ EXTRA_PERMISSIONS: tuple[PermissionDef, ...] = (
     PermissionDef("stock", "view_costs", "Consulter les coûts (CMUP) et la valeur du stock"),
     PermissionDef("cash", "open", "Ouvrir une session de caisse"),
     PermissionDef("cash", "close", "Clôturer une session de caisse"),
+    PermissionDef("cash", "movement", "Enregistrer une entrée ou une sortie de caisse"),
+    PermissionDef("cash", "view_all", "Consulter les sessions de caisse de tous les caissiers"),
     PermissionDef("users", "reset_password", "Réinitialiser un mot de passe"),
     PermissionDef("roles", "assign", "Affecter des rôles aux utilisateurs"),
+    PermissionDef("customers", "view_balances", "Consulter les soldes et créances clients"),
 )
 
 # Modules où toutes les actions ne s'appliquent pas.
@@ -140,6 +143,7 @@ DEFAULT_ROLES: dict[str, dict[str, object]] = {
             "cash:view",
             "cash:open",
             "cash:close",
+            "cash:movement",
             "payments:view",
             "payments:create",
         ],
@@ -168,6 +172,7 @@ DEFAULT_ROLES: dict[str, dict[str, object]] = {
             "sales:view",
             "invoices:*",
             "customers:view",
+            "customers:view_balances",
             "suppliers:view",
             "payments:*",
             "taxes:*",

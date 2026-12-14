@@ -24,6 +24,7 @@ from app.models.organization import Company, Currency, Site, Warehouse
 from app.models.product import Product
 from app.models.stock import StockLevel, StockMovement
 from app.models.users import Permission, Role, RolePermission, User, UserRole
+from app.services.customers import ensure_passage_customer
 from app.services.permissions import sync_permissions
 from scripts.seed import seed_roles
 
@@ -65,6 +66,7 @@ async def _seed(session) -> None:
     company = Company(code=COMPANY_CODE, name="Société E2E", currency_code="XOF", barcode_prefix="29")
     session.add(company)
     await session.flush()
+    await ensure_passage_customer(session, company.id)
 
     site = Site(code="E2E-S1", name="Site E2E", company_id=company.id)
     session.add(site)

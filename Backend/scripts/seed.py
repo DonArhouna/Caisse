@@ -22,6 +22,7 @@ from app.core.security import hash_password
 from app.models.organization import Company, Currency, LegalizationCountry
 from app.models.taxes import TaxCode, TaxRegime
 from app.models.users import Role, User, UserRole
+from app.services.customers import ensure_passage_customer
 from app.services.permissions import sync_permissions
 
 
@@ -202,6 +203,9 @@ async def main() -> int:
             roles = await seed_roles(session)
             await seed_reference_data(session, packs)
             company = await seed_company(session, packs[0]) if packs else None
+            if company is not None:
+                # Client générique protégé : créé pour chaque société.
+                await ensure_passage_customer(session, company.id)
             admin = await seed_superadmin(session, company)
             await session.commit()
     finally:

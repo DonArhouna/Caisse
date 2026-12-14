@@ -6,6 +6,8 @@ import { bootstrapSession } from "@/api/client";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RequireAuth, RequirePermission, SessionLoader } from "@/components/layout/guards";
 import { CategoriesPage } from "@/pages/CategoriesPage";
+import { CustomerDetailPage } from "@/pages/CustomerDetailPage";
+import { CustomersPage } from "@/pages/CustomersPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ProductsPage } from "@/pages/ProductsPage";
@@ -138,6 +140,22 @@ function App() {
                 element={
                   <RequirePermission permission="purchases:view">
                     <PurchaseOrdersPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/clients"
+                element={
+                  <RequirePermission permission="customers:view">
+                    <CustomersPage />
+                  </RequirePermission>
+                }
+              />
+              <Route
+                path="/clients/:id"
+                element={
+                  <RequirePermission permission="customers:view">
+                    <CustomerDetailPage />
                   </RequirePermission>
                 }
               />

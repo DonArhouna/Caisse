@@ -115,6 +115,8 @@ async def test_all_models_import_and_mappers_configured():
         "cash_sessions",
         "cash_payments",
         "cash_closing_reports",
+        "cash_movements",
+        "cash_z_reports",
         "customers",
         "customer_notes",
         "customer_credit_notes",

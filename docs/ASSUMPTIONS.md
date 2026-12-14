@@ -256,3 +256,61 @@ Le refresh token est posé en cookie `HttpOnly`, `SameSite=Lax`, `Path=/api/v1/a
 - La migration de réconciliation `9f4e8c1a7b2d` est **idempotente** (chaque
   opération est conditionnée à l'absence de l'objet) pour être rejouable sur une
   base déjà patchée manuellement lors d'un déploiement.
+
+## 12. Module Clients : soldes, journal et rôles par défaut
+
+### Cache payé/restant des factures
+
+- Le journal des créances (`invoice_payments`, `customer_credit_notes`,
+  `customer_deposits`) est **append-only** : un trigger refuse `UPDATE` et
+  `DELETE`, et le rôle `casse_app` n'en a pas le droit. Toute correction est une
+  **écriture inverse** (paiement négatif, avoir, remboursement).
+- `invoices.paid_amount` et `invoices.remaining_amount` ne sont qu'un **cache**
+  recalculé depuis le journal par `services.customers.invoice_journal_state()`.
+  `record_payment()` verrouille la facture (`SELECT … FOR UPDATE`) puis relit le
+  restant dû avant d'écrire, donc deux paiements concurrents sur la même facture
+  ne peuvent pas dépasser le restant : le second attend le commit du premier.
+- Toute écriture au journal hors `record_payment()` (avoir appliqué, écriture
+  inverse insérée directement) doit appeler `recompute_invoice_cache()` pour
+  réaligner le cache. Les tests vérifient l'égalité cache = journal après
+  paiement, avoir et écriture inverse.
+
+### Matrice des rôles par défaut pour `customers:*`
+
+`*` signifie toutes les permissions `customers:*`, y compris
+`customers:view_balances` (permission hors matrice standard, définie dans
+`EXTRA_PERMISSIONS`).
+
+| Rôle système | Permissions clients | Soldes visibles (`view_balances`) |
+|---|---|---|
+| `super_admin` | `*` (toutes) | Oui |
+| `admin` | `*` (toutes) | Oui |
+| `manager` (Gérant) | `customers:*` | Oui |
+| `accountant` (Comptable) | `customers:view`, `customers:view_balances` | Oui |
+| `cashier` (Caissier) | `customers:view`, `customers:create` | Non (masqué) |
+| `storekeeper` (Magasinier) | Aucune | Non (aucun accès) |
+
+- Sans `customers:view_balances` : `balance` est omis de la liste et de la fiche
+  client ; relevé, balance âgée (par client et globale) et `credit-check`
+  renvoient `403` ; l'export CSV ne contient aucune colonne de solde.
+- Les réponses de paiement et de créance omettent aussi `balance` sans cette
+  permission. Le Caissier peut donc encaisser et créer un client, mais ne voit
+  jamais les soldes.
+- Ces valeurs viennent de `app.core.permissions.DEFAULT_ROLES` ; elles sont
+  recopiées en base par le seed. Modifier un rôle en base ne change pas ce
+  fichier : la matrice documentée est celle livrée par défaut.
+
+### Exécution locale sous Windows (SQLAlchemy en pur Python)
+
+- Les extensions C de SQLAlchemy (8 fichiers `.pyd`) sont **désactivées** dans
+  `Backend/.venv` : chaque fichier est renommé en `.pyd.disabled`. SQLAlchemy
+  fonctionne alors en pur Python. C'est un réglage **local**, non versionné, qui
+  ne change ni le code ni les dépendances.
+- Raison : sous Windows, le chargement de ces DLL peut être bloqué ou ralenti par
+  l'antivirus (fichiers verrouillés, faux positifs). Une **exclusion antivirus**
+  du dossier du projet et de `Backend/.venv` est recommandée pour éviter les
+  erreurs d'import et les ralentissements.
+- **Aucun effet en Docker** : l'image installe ses propres paquets ; les `.pyd`
+  y restent actifs et les tests/CI tournent avec les extensions.
+- Pour réactiver les extensions en local, retirer le suffixe `.disabled` des
+  fichiers concernés, puis relancer l'application.

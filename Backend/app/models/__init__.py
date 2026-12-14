@@ -3,7 +3,7 @@
 from app.core.database import Base
 from app.models.audit import AuditEntry
 from app.models.auth import LoginHistory, PasswordResetToken, RefreshToken
-from app.models.cash import CashClosingReport, CashPayment, CashSession
+from app.models.cash import CashClosingReport, CashMovement, CashPayment, CashSession, CashZReport
 from app.models.category import Category
 from app.models.common import (
     AuditMixin,
@@ -84,9 +84,11 @@ __all__ = [
     "Base",
     "BaseUUID",
     "CashClosingReport",
+    "CashMovement",
     "CashPayment",
     "CashRegister",
     "CashSession",
+    "CashZReport",
     "Category",
     "CommonMixin",
     "Company",

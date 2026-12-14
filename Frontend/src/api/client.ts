@@ -4,6 +4,14 @@ import type {
   Category,
   CategoryInput,
   Company,
+  Customer,
+  CustomerAging,
+  CustomerInput,
+  CustomerInvoiceRow,
+  CustomerPaymentInput,
+  CustomerPaymentResult,
+  CustomerPaymentRow,
+  CustomerStatement,
   Currency,
   ImportReport,
   LoginHistoryEntry,
@@ -231,6 +239,16 @@ export interface SupplierQuery {
   order?: string;
 }
 
+export interface CustomerQuery {
+  page?: number;
+  page_size?: number;
+  search?: string;
+  is_active?: boolean;
+  type?: string;
+  sort?: string;
+  order?: string;
+}
+
 export const api = {
   auth: {
     login: (email: string, password: string) =>
@@ -315,6 +333,28 @@ export const api = {
     warehouses: (siteId?: number | null) => request<Warehouse[]>(`/warehouses${query({ site_id: siteId })}`),
     company: (id: number) => request<Company>(`/companies/${id}`),
     currencies: () => request<Currency[]>("/currencies"),
+  },
+  customers: {
+    list: (params: CustomerQuery) => request<Page<Customer>>(`/customers${query(params)}`),
+    get: (id: number) => request<Customer>(`/customers/${id}`),
+    create: (body: CustomerInput) => request<Customer>("/customers", { method: "POST", body }),
+    update: (id: number, body: Partial<CustomerInput>) =>
+      request<Customer>(`/customers/${id}`, { method: "PATCH", body }),
+    remove: (id: number) => request<void>(`/customers/${id}`, { method: "DELETE" }),
+    invoices: (id: number) =>
+      request<{ items: CustomerInvoiceRow[] }>(`/customers/${id}/invoices`),
+    payments: (id: number) =>
+      request<{ items: CustomerPaymentRow[] }>(`/customers/${id}/payments`),
+    statement: (id: number, dateFrom?: string | null, dateTo?: string | null) =>
+      request<CustomerStatement>(
+        `/customers/${id}/statement${query({ date_from: dateFrom, date_to: dateTo })}`
+      ),
+    aging: (id: number, asOf?: string | null) =>
+      request<CustomerAging>(`/customers/${id}/aging${query({ as_of: asOf })}`),
+    agingAll: (asOf?: string | null) =>
+      request<CustomerAging>(`/customers/aging${query({ as_of: asOf })}`),
+    pay: (id: number, body: CustomerPaymentInput) =>
+      request<CustomerPaymentResult>(`/customers/${id}/payments`, { method: "POST", body }),
   },
   stock: {
     levels: (params: StockLevelQuery) => request<Page<StockLevel>>(`/stock/levels${query(params)}`),

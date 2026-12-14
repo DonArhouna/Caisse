@@ -58,11 +58,13 @@ async def domain_error_handler(request: Request, exc: Exception) -> JSONResponse
 
 
 def register_error_handlers(app: FastAPI) -> None:
+    from app.services.customers import CustomerError
     from app.services.purchasing import PurchaseError
     from app.services.stock import StockError
     from app.services.suppliers import SupplierError
 
     app.add_exception_handler(HTTPException, http_exception_handler)
+    app.add_exception_handler(CustomerError, domain_error_handler)
     app.add_exception_handler(StockError, domain_error_handler)
     app.add_exception_handler(PurchaseError, domain_error_handler)
     app.add_exception_handler(SupplierError, domain_error_handler)

@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -108,6 +109,10 @@ class Company(Base, CommonMixin):
     allow_negative_stock: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false"), nullable=False
     )
+    # Paramètre société : clôture de caisse « à l'aveugle » (théorique masqué avant saisie).
+    blind_cash_closing: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false"), nullable=False
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     legalization_country = relationship("LegalizationCountry", foreign_keys=[country_code], backref="companies")
@@ -176,7 +181,7 @@ class CashRegister(Base, CommonMixin):
     default_warehouse_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("warehouses.id"), nullable=True, index=True
     )
-    opening_balance: Mapped[float] = mapped_column(Numeric(12, 2), default=0, nullable=False)
+    opening_balance: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0"), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     receipt_printer_type: Mapped[str] = mapped_column(String(30), default="browser", nullable=False)
     receipt_print_width_mm: Mapped[int] = mapped_column(Integer, default=80, nullable=False)

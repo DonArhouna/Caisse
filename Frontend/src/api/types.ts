@@ -619,3 +619,141 @@ export interface SupplierStatement {
   invoices: SupplierInvoice[];
   payments: SupplierPaymentRow[];
 }
+
+// ── Clients ──────────────────────────────────────────────────────────────
+
+export interface Customer {
+  id: number;
+  code: string;
+  name: string;
+  type: string;
+  contact_name: string | null;
+  email: string | null;
+  phone: string | null;
+  mobile: string | null;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+  postal_code: string | null;
+  fiscal_id: string | null;
+  rccm: string | null;
+  notes: string | null;
+  payment_method_id: number | null;
+  payment_terms: string | null;
+  payment_terms_days: number;
+  credit_limit: Numeric;
+  is_active: boolean;
+  is_passage: boolean;
+  external_id: string | null;
+  sage_code: string | null;
+  sage_sync_status: string;
+  sage_last_sync_at: string | null;
+  /** Omis sans la permission `customers:view_balances`. */
+  balance?: Numeric | null;
+}
+
+export interface CustomerInput {
+  code?: string;
+  name?: string;
+  type?: string;
+  contact_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  mobile?: string | null;
+  address?: string | null;
+  city?: string | null;
+  country?: string | null;
+  postal_code?: string | null;
+  fiscal_id?: string | null;
+  rccm?: string | null;
+  notes?: string | null;
+  payment_terms?: string | null;
+  payment_terms_days?: number;
+  credit_limit?: string | number | null;
+  is_active?: boolean;
+}
+
+export interface CustomerInvoiceRow {
+  id: number;
+  code: string;
+  status: string;
+  issue_date: string | null;
+  due_date: string | null;
+  total_amount: Numeric;
+  paid_amount: Numeric;
+  credited_amount: Numeric;
+  remaining_amount: Numeric;
+}
+
+export interface CustomerPaymentRow {
+  id: number;
+  invoice_id: number;
+  invoice_code: string;
+  amount: Numeric;
+  payment_date: string;
+  reference: string | null;
+  payment_method_id: number | null;
+  notes: string | null;
+}
+
+export interface CustomerPaymentInput {
+  amount: string | number;
+  payment_method_id?: number | null;
+  reference?: string | null;
+  notes?: string | null;
+  is_deposit: boolean;
+  allocations: { invoice_id: number; amount: string | number }[];
+}
+
+export interface CustomerPaymentResult {
+  customer_id: number;
+  amount: Numeric;
+  allocated: Numeric;
+  unallocated: Numeric;
+  deposit_id: number | null;
+  payment_date: string;
+  balance?: Numeric;
+}
+
+export interface CustomerStatementEntry {
+  date: string;
+  type: "invoice" | "payment" | "credit_note";
+  reference: string;
+  debit: Numeric;
+  credit: Numeric;
+  balance: Numeric;
+}
+
+export interface CustomerStatement {
+  customer_id: number;
+  customer_code: string;
+  date_from: string | null;
+  date_to: string | null;
+  total_invoiced: Numeric;
+  total_paid: Numeric;
+  balance: Numeric;
+  entries: CustomerStatementEntry[];
+}
+
+export interface CustomerAgingRow {
+  customer_id: number;
+  customer_code: string | null;
+  customer_name: string | null;
+  current: Numeric;
+  bucket_1_30: Numeric;
+  bucket_31_60: Numeric;
+  bucket_61_90: Numeric;
+  bucket_90_plus: Numeric;
+  total: Numeric;
+}
+
+export interface CustomerAging {
+  as_of: string;
+  current: Numeric;
+  bucket_1_30: Numeric;
+  bucket_31_60: Numeric;
+  bucket_61_90: Numeric;
+  bucket_90_plus: Numeric;
+  total: Numeric;
+  customers: CustomerAgingRow[];
+}

@@ -73,6 +73,29 @@ def main() -> int:
     )
     token = expect("contexte société/site", status, body, 200)["access_token"]
 
+    customer_code = f"SMOKE-CLI-{int(time.time())}"
+    status, body = call(
+        "POST",
+        "/api/v1/customers",
+        token=token,
+        payload={"code": customer_code, "name": "Client smoke", "email": "smoke@example.com"},
+    )
+    customer = expect("création client", status, body, 201)
+    status, body = call("GET", f"/api/v1/customers/{customer['id']}", token=token)
+    loaded = expect("lecture client", status, body, 200)
+    if loaded["code"] != customer_code:
+        print(f"❌ lecture client : code {loaded.get('code')!r} (attendu {customer_code!r})")
+        return 1
+
+    status, body = call("GET", f"/api/v1/customers/{customer['id']}/invoices", token=token)
+    if not isinstance(expect("lecture factures client", status, body, 200).get("items"), list):
+        print("❌ lecture factures client : 'items' absent")
+        return 1
+    status, body = call("GET", f"/api/v1/customers/{customer['id']}/payments", token=token)
+    if not isinstance(expect("lecture paiements client", status, body, 200).get("items"), list):
+        print("❌ lecture paiements client : 'items' absent")
+        return 1
+
     status, body = call("GET", "/api/v1/products?page=1&page_size=5", token=token)
     products = expect("liste articles", status, body, 200)["items"]
     if not products:
@@ -133,6 +156,43 @@ def main() -> int:
 
     status, body = call("POST", f"/api/v1/receipts/{receipt['id']}/validate", token=token)
     expect("validation réception", status, body, 200)
+
+    # Caisse : registre, ouverture, mouvement et fermeture (GRANT casse_app).
+    register_code = f"SMK{int(time.time()) % 100000}"
+    status, body = call(
+        "POST",
+        "/api/v1/cash/registers",
+        token=token,
+        payload={"code": register_code, "site_id": context["sites"][0]["id"], "name": "Caisse smoke"},
+    )
+    register = expect("création caisse", status, body, 201)
+
+    status, body = call(
+        "POST",
+        "/api/v1/cash/sessions",
+        token=token,
+        payload={"cash_register_id": register["id"], "opening_balance": "0.00"},
+    )
+    session = expect("ouverture session de caisse", status, body, 201)
+
+    status, body = call(
+        "POST",
+        f"/api/v1/cash/sessions/{session['id']}/movements",
+        token=token,
+        payload={"movement_type": "in", "amount": "5.00", "reason": "smoke"},
+    )
+    expect("mouvement de caisse", status, body, 201)
+
+    status, body = call(
+        "POST",
+        f"/api/v1/cash/sessions/{session['id']}/close",
+        token=token,
+        payload={"counted_balance": "5.00"},
+    )
+    closed = expect("fermeture session de caisse", status, body, 200)
+    if not closed["z_report"]["number"].startswith("Z-"):
+        print(f"❌ rapport Z : numéro inattendu {closed['z_report']['number']!r}")
+        return 1
 
     print("OK : flux complet accepté avec la connexion casse_app")
     return 0

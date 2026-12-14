@@ -157,7 +157,11 @@ async def get_warehouse_route(warehouse_id: int, session: AsyncSession = Depends
 
 
 @router.post("/cash-registers", response_model=CashRegisterOut, summary="Créer une caisse")
-async def post_cash_register(data: CashRegisterIn, session: AsyncSession = Depends(get_session)) -> CashRegisterOut:
+async def post_cash_register(
+    data: CashRegisterIn,
+    ctx: RequestContext = Depends(require_permission("settings:update")),
+    session: AsyncSession = Depends(get_session),
+) -> CashRegisterOut:
     cash_register = await create_cash_register(session, data)
     return CashRegisterOut.model_validate(cash_register)
 
@@ -169,6 +173,7 @@ async def get_cash_registers(
     page_size: int = 50,
     sort: str | None = None,
     filter: str | None = None,
+    ctx: RequestContext = Depends(require_permission("cash:view")),
     session: AsyncSession = Depends(get_session),
 ) -> list[CashRegisterOut]:
     registers = await list_cash_registers(
@@ -179,7 +184,9 @@ async def get_cash_registers(
 
 @router.get("/cash-registers/{cash_register_id}", response_model=CashRegisterOut, summary="Détails caisse")
 async def get_cash_register_route(
-    cash_register_id: int, session: AsyncSession = Depends(get_session)
+    cash_register_id: int,
+    ctx: RequestContext = Depends(require_permission("cash:view")),
+    session: AsyncSession = Depends(get_session),
 ) -> CashRegisterOut:
     cash_register = await get_cash_register(session, cash_register_id)
     if cash_register is None:
